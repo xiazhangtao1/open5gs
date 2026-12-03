@@ -33,6 +33,7 @@ typedef struct {
 
 typedef struct {
     bool pending;
+    bool in_chain;
     ogs_time_t pending_since;
     uint64_t interrupts;
     uint64_t bursts;
@@ -85,6 +86,7 @@ static uint8_t rx_rr_qid;
 static void reset_lease_queue(upf_n6_rx_queue_t *queue)
 {
     __atomic_add_fetch(&queue->generation, 1, __ATOMIC_ACQ_REL);
+    queue->in_chain = false;
     queue->next_sequence = 0;
     queue->refill_sequence = 0;
     queue->in_flight = 0;
@@ -318,10 +320,13 @@ static int service_queue(
         packet_count = 0;
         for (i = 0; i < count; i++) {
             upf_dataplane_packet_t packet = { 0 };
+            bool continuation = queue->in_chain;
 
             if (upf_self()->dataplane.session_workers)
                 reserve_lease(queue, qid, &packet);
-            if ((buffers[i].flags & MEMIF_BUFFER_FLAG_NEXT) ||
+            /* The final buffer of a chain has NEXT cleared. */
+            queue->in_chain = (buffers[i].flags & MEMIF_BUFFER_FLAG_NEXT) != 0;
+            if (continuation || queue->in_chain ||
                 !buffers[i].data || !buffers[i].len) {
                 ogs_error("[DROP] Invalid or chained N6 memif buffer");
                 queue->invalid_packets++;
