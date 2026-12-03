@@ -16,8 +16,7 @@ static uint16_t read_be16(const uint8_t *data)
 
 void upf_ioam_init(void)
 {
-    g_usIoamUdpPort = 0;
-    g_ulIoamFlag = 1;
+    (void)UspIoamMarkSetConfig(1, 0);
 }
 
 bool upf_ioam_is_ipv4_udp(const uint8_t *ip, size_t len)
@@ -45,6 +44,5 @@ void upf_ioam_mark(const char *node_name, uint8_t *ip, size_t len)
     if (!upf_ioam_is_ipv4_udp(ip, len))
         return;
 
-    if (g_ulIoamFlag == 1)
-        (void)IoamMarkProc(node_name, ip);
+    (void)UspIoamMarkProc(node_name, ip, 0);
 }
