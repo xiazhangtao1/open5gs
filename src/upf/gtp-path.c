@@ -51,6 +51,7 @@
 #include "arp-nd.h"
 #include "event.h"
 #include "gtp-path.h"
+#include "ioam/ioam_mark_api.h"
 #include "ioam/mark.h"
 #include "rate-stats.h"
 #include "n3-memif.h"
@@ -455,17 +456,18 @@ static void upf_gtp_handle_n6_packet(
         ogs_pkbuf_pull(recvbuf, ETHER_HDR_LEN);
     }
 
-    /* The caller still owns the storage of an external RX buffer. */
-    if (external && upf_ioam_is_ipv4_udp(recvbuf->data, recvbuf->len)) {
+    if (!external) {
+        upf_ioam_mark("cn-n6", recvbuf->data, recvbuf->len);
+    } else if (upf_ioam_is_ipv4_udp(recvbuf->data, recvbuf->len)) {
+        /* The caller still owns the storage of the external RX buffer. */
         ogs_pkbuf_t *owned = upf_gtp_copy_n6_packet(recvbuf);
 
         if (owned) {
             recvbuf = owned;
             external = false;
+            (void)UspIoamMarkProc("cn-n6", recvbuf->data, 0);
         }
     }
-    if (!external)
-        upf_ioam_mark("cn-n6", recvbuf->data, recvbuf->len);
 
     sess = upf_sess_find_by_ue_ip_address(recvbuf);
     if (!sess)
