@@ -76,6 +76,9 @@ int ogs_pfcp_up_send_association_setup_request(ogs_pfcp_node_t *node,
 int ogs_pfcp_up_send_association_setup_response(ogs_pfcp_xact_t *xact,
         uint8_t cause);
 
+/* Register and clear the callback while user-plane processing is stopped. */
+void ogs_pfcp_set_gtpu_pre_send_cb(
+        void (*cb)(const ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *pkbuf));
 void ogs_pfcp_send_gtpu(ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *sendbuf);
 void ogs_pfcp_send_buffered_gtpu(ogs_pfcp_pdr_t *pdr);
 

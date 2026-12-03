@@ -52,6 +52,23 @@ if libmemif_dep.found()
     upf_conf.set('HAVE_LIBMEMIF', 1)
 endif
 
+ioam_option = get_option('upf_ioam')
+ioam_archive = join_paths(meson.current_source_dir(), 'ioam', 'libuspioam.a')
+ioam_enabled = false
+if ioam_option != 'disabled'
+    if meson.version().version_compare('>=0.53.0')
+        ioam_enabled = import('fs').is_file(ioam_archive)
+    else
+        ioam_enabled = run_command(python3, '-c',
+            'import os, sys; sys.exit(not os.path.isfile(sys.argv[1]))',
+            ioam_archive).returncode() == 0
+    endif
+    if ioam_option == 'enabled' and not ioam_enabled
+        error('UPF IOAM requires the static library at ' + ioam_archive)
+    endif
+endif
+upf_conf.set('HAVE_USPIOAM', ioam_enabled ? 1 : 0)
+
 configure_file(output : 'upf-config.h', configuration : upf_conf)
 
 libupf_sources = files('''
@@ -90,6 +107,12 @@ libupf_sources = files('''
     rate-snapshot.c
 '''.split())
 
+ioam_deps = []
+if ioam_enabled
+    libupf_sources += files('ioam/mark.c', 'ioam/mark.h', 'ioam/ioam_mark_api.h')
+    ioam_deps += [declare_dependency(link_args : [ioam_archive])]
+endif
+
 libtins_dep = dependency('libtins',
     version: ['>=3.4'],
     fallback: ['libtins', 'libtins_dep'])
@@ -124,7 +147,7 @@ libupf_dep = declare_dependency(
         libtun_dep,
         libarp_nd_dep,
         libmemif_dep,
-    ])
+    ] + ioam_deps)
 
 upf_sources = files('''
     app.c

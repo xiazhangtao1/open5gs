@@ -57,6 +57,10 @@
 #include "pfcp-path.h"
 #include "rule-match.h"
 
+#if HAVE_USPIOAM
+#include "ioam/mark.h"
+#endif
+
 #define UPF_GTP_HANDLED     1
 
 #ifndef UPF_N3_PKBUF_POOL_MAX_SLOTS
@@ -277,6 +281,32 @@ static void upf_gtp_handle_multicast(ogs_pkbuf_t *recvbuf);
 static void upf_gtp_handle_n6_packet(
         ogs_pkbuf_t *recvbuf, bool has_eth, ogs_socket_t fd, bool external);
 
+#if HAVE_USPIOAM
+static bool upf_gtp_is_n3_access(ogs_pfcp_interface_t interface,
+        bool type_present, ogs_pfcp_3gpp_interface_type_t type)
+{
+    return interface == OGS_PFCP_INTERFACE_ACCESS &&
+        (!type_present || type == OGS_PFCP_3GPP_INTERFACE_TYPE_N3_3GPP_ACCESS);
+}
+
+static void upf_gtp_mark_n3_tx(const ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *pkbuf)
+{
+    const ogs_pfcp_far_t *far = pdr->far;
+    ogs_gtp2_header_desc_t header;
+    int len;
+
+    if (pdr->src_if == OGS_PFCP_INTERFACE_ACCESS ||
+        !upf_gtp_is_n3_access(
+            far->dst_if, far->dst_if_type_presence, far->dst_if_type))
+        return;
+
+    len = ogs_gtpu_parse_header(&header, pkbuf);
+    if (len >= 0 && header.type == OGS_GTPU_MSGTYPE_GPDU &&
+        !header.pdcp_pdu_presence)
+        upf_ioam_mark("cn-n3", pkbuf->data + len, pkbuf->len - len);
+}
+#endif
+
 static ogs_pkbuf_t *upf_gtp_copy_n6_packet(const ogs_pkbuf_t *src)
 {
     ogs_pkbuf_t *dst = NULL;
@@ -429,6 +459,20 @@ static void upf_gtp_handle_n6_packet(
         }
         ogs_pkbuf_pull(recvbuf, ETHER_HDR_LEN);
     }
+
+#if HAVE_USPIOAM
+    /* The caller still owns the storage of an external RX buffer. */
+    if (external && upf_ioam_is_ipv4_udp(recvbuf->data, recvbuf->len)) {
+        ogs_pkbuf_t *owned = upf_gtp_copy_n6_packet(recvbuf);
+
+        if (owned) {
+            recvbuf = owned;
+            external = false;
+        }
+    }
+    if (!external)
+        upf_ioam_mark("cn-n6", recvbuf->data, recvbuf->len);
+#endif
 
     sess = upf_sess_find_by_ue_ip_address(recvbuf);
     if (!sess)
@@ -1028,6 +1072,14 @@ static void upf_gtp_handle_n3_packet(
 
         }
 
+#if HAVE_USPIOAM
+        if (far->dst_if != OGS_PFCP_INTERFACE_ACCESS &&
+            !header_desc.pdcp_pdu_presence &&
+            upf_gtp_is_n3_access(
+                pdr->src_if, pdr->src_if_type_presence, pdr->src_if_type))
+            upf_ioam_mark("cn-n3", pkbuf->data, pkbuf->len);
+#endif
+
         if (far->dst_if == OGS_PFCP_INTERFACE_CORE &&
             far->dst_if_type_presence == true &&
             far->dst_if_type == OGS_PFCP_3GPP_INTERFACE_TYPE_N6) {
@@ -1155,6 +1207,10 @@ static void upf_gtp_handle_n3_packet(
                 }
                 /* No matching downlink PDR - fall through to TUN */
             }
+
+#if HAVE_USPIOAM
+            upf_ioam_mark("cn-n6", pkbuf->data, pkbuf->len);
+#endif
 
             if (dev->is_tap) {
                 ogs_assert(eth_type);
@@ -1347,6 +1403,11 @@ int upf_gtp_open(void)
     ogs_sock_t *sock = NULL;
     int rc;
 
+#if HAVE_USPIOAM
+    upf_ioam_init();
+    ogs_pfcp_set_gtpu_pre_send_cb(upf_gtp_mark_n3_tx);
+#endif
+
     ogs_list_for_each(&ogs_gtp_self()->gtpu_list, node) {
         sock = ogs_gtp_server(node);
         if (!sock) return OGS_ERROR;
@@ -1472,6 +1533,9 @@ void upf_gtp_close(void)
 
     upf_dataplane_stop();
     upf_n3_pkbuf_pool_final();
+#if HAVE_USPIOAM
+    ogs_pfcp_set_gtpu_pre_send_cb(NULL);
+#endif
     ogs_gtp_set_user_plane_sent_cb(NULL);
     ogs_socknode_remove_all(&ogs_gtp_self()->gtpu_list);
 

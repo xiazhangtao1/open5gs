@@ -1,5 +1,6 @@
 install/
 **/__pycache__/
+/src/upf/ioam/libuspioam.a
 
 # This directory is fetched during first build and is present in this directory
 subprojects/freeDiameter

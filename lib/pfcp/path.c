@@ -19,6 +19,8 @@
 
 #include "ogs-pfcp.h"
 
+static void (*gtpu_pre_send_cb)(const ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *pkbuf);
+
 ogs_sock_t *ogs_pfcp_server(ogs_socknode_t *node)
 {
     char buf[OGS_ADDRSTRLEN];
@@ -395,6 +397,12 @@ int ogs_pfcp_up_send_association_setup_response(ogs_pfcp_xact_t *xact,
     return rv;
 }
 
+void ogs_pfcp_set_gtpu_pre_send_cb(
+        void (*cb)(const ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *pkbuf))
+{
+    gtpu_pre_send_cb = cb;
+}
+
 void ogs_pfcp_send_gtpu(ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *sendbuf)
 {
     ogs_gtp_node_t *gnode = NULL;
@@ -427,6 +435,9 @@ void ogs_pfcp_send_gtpu(ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *sendbuf)
         ogs_pkbuf_free(sendbuf);
         return;
     }
+
+    if (gtpu_pre_send_cb)
+        gtpu_pre_send_cb(pdr, sendbuf);
 
     ogs_gtp_send_with_teid(
             gnode->sock,
