@@ -70,7 +70,6 @@ libupf_sources = files('''
     dataplane.h
     rate-stats.h
     rate-snapshot.h
-    ioam/mark.h
     ioam/ioam_mark_api.h
 
     rule-match.c
@@ -90,7 +89,6 @@ libupf_sources = files('''
     dataplane.c
     rate-stats.c
     rate-snapshot.c
-    ioam/mark.c
 '''.split())
 
 libtins_dep = dependency('libtins',

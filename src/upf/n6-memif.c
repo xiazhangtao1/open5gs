@@ -7,6 +7,7 @@
 #include "context.h"
 #include "dataplane.h"
 #include "gtp-path.h"
+#include "ioam/ioam_mark_api.h"
 #include "n3-memif.h"
 #include "n6-memif.h"
 #include "rate-stats.h"
@@ -320,20 +321,21 @@ static int service_queue(
 
             if (upf_self()->dataplane.session_workers)
                 reserve_lease(queue, qid, &packet);
-            if (buffers[i].flags & MEMIF_BUFFER_FLAG_NEXT) {
-                ogs_error("[DROP] Chained N6 memif buffers are not supported");
+            if ((buffers[i].flags & MEMIF_BUFFER_FLAG_NEXT) ||
+                !buffers[i].data || !buffers[i].len) {
+                ogs_error("[DROP] Invalid or chained N6 memif buffer");
                 queue->invalid_packets++;
                 if (packet.complete)
                     packet.complete(packet.qid,
                             packet.sequence, packet.generation);
                 continue;
             }
+            (void)UspIoamMarkProc("cn-n6", buffers[i].data, 0);
             if (upf_self()->dataplane.session_workers) {
                 packet.data = buffers[i].data;
                 packet.len = buffers[i].len;
-                if (packet.len < 1 ||
-                    ((((const uint8_t *)packet.data)[0] >> 4) != 4 &&
-                     (((const uint8_t *)packet.data)[0] >> 4) != 6))
+                if ((((const uint8_t *)packet.data)[0] >> 4) != 4 &&
+                    (((const uint8_t *)packet.data)[0] >> 4) != 6)
                     packet.force_copy = true;
                 packets[packet_count] = packet;
                 packet_count++;

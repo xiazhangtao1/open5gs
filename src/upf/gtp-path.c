@@ -52,7 +52,6 @@
 #include "event.h"
 #include "gtp-path.h"
 #include "ioam/ioam_mark_api.h"
-#include "ioam/mark.h"
 #include "rate-stats.h"
 #include "n3-memif.h"
 #include "n6-memif.h"
@@ -300,7 +299,7 @@ static void upf_gtp_mark_n3_tx(const ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *pkbuf)
     len = ogs_gtpu_parse_header(&header, pkbuf);
     if (len >= 0 && header.type == OGS_GTPU_MSGTYPE_GPDU &&
         !header.pdcp_pdu_presence)
-        upf_ioam_mark("cn-n3", pkbuf->data + len, pkbuf->len - len);
+        (void)UspIoamMarkProc("cn-n3", pkbuf->data + len, 0);
 }
 
 static ogs_pkbuf_t *upf_gtp_copy_n6_packet(const ogs_pkbuf_t *src)
@@ -456,18 +455,9 @@ static void upf_gtp_handle_n6_packet(
         ogs_pkbuf_pull(recvbuf, ETHER_HDR_LEN);
     }
 
-    if (!external) {
-        upf_ioam_mark("cn-n6", recvbuf->data, recvbuf->len);
-    } else if (upf_ioam_is_ipv4_udp(recvbuf->data, recvbuf->len)) {
-        /* The caller still owns the storage of the external RX buffer. */
-        ogs_pkbuf_t *owned = upf_gtp_copy_n6_packet(recvbuf);
-
-        if (owned) {
-            recvbuf = owned;
-            external = false;
-            (void)UspIoamMarkProc("cn-n6", recvbuf->data, 0);
-        }
-    }
+    /* memif marks its writable RX buffer before dispatch. */
+    if (!external)
+        (void)UspIoamMarkProc("cn-n6", recvbuf->data, 0);
 
     sess = upf_sess_find_by_ue_ip_address(recvbuf);
     if (!sess)
@@ -1071,7 +1061,7 @@ static void upf_gtp_handle_n3_packet(
             !header_desc.pdcp_pdu_presence &&
             upf_gtp_is_n3_access(
                 pdr->src_if, pdr->src_if_type_presence, pdr->src_if_type))
-            upf_ioam_mark("cn-n3", pkbuf->data, pkbuf->len);
+            (void)UspIoamMarkProc("cn-n3", pkbuf->data, 0);
 
         if (far->dst_if == OGS_PFCP_INTERFACE_CORE &&
             far->dst_if_type_presence == true &&
@@ -1201,7 +1191,7 @@ static void upf_gtp_handle_n3_packet(
                 /* No matching downlink PDR - fall through to TUN */
             }
 
-            upf_ioam_mark("cn-n6", pkbuf->data, pkbuf->len);
+            (void)UspIoamMarkProc("cn-n6", pkbuf->data, 0);
 
             if (dev->is_tap) {
                 ogs_assert(eth_type);
@@ -1394,7 +1384,7 @@ int upf_gtp_open(void)
     ogs_sock_t *sock = NULL;
     int rc;
 
-    upf_ioam_init();
+    (void)UspIoamMarkSetConfig(1, 0);
     ogs_pfcp_set_gtpu_pre_send_cb(upf_gtp_mark_n3_tx);
 
     ogs_list_for_each(&ogs_gtp_self()->gtpu_list, node) {
