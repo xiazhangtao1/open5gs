@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 #include <netinet/in.h>
-#include <pthread.h>
 
 #include "mark.h"
 #include "ioam_mark_api.h"
@@ -9,8 +8,6 @@
 #define IPV4_MIN_HEADER_LEN 20
 #define IPV4_FRAGMENT_MASK  0x3fff  /* MF and fragment offset */
 #define UDP_HEADER_LEN      8
-
-static pthread_mutex_t ioam_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint16_t read_be16(const uint8_t *data)
 {
@@ -48,8 +45,6 @@ void upf_ioam_mark(const char *node_name, uint8_t *ip, size_t len)
     if (!upf_ioam_is_ipv4_udp(ip, len))
         return;
 
-    pthread_mutex_lock(&ioam_lock);
     if (g_ulIoamFlag == 1)
         (void)IoamMarkProc(node_name, ip);
-    pthread_mutex_unlock(&ioam_lock);
 }
